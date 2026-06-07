@@ -1,0 +1,131 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Misinformation Detector</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body { font-family: system-ui, sans-serif; background: #f5f5f0; min-height: 100vh; padding: 2rem; }
+    .container { max-width: 700px; margin: 0 auto; }
+    h1 { font-size: 24px; font-weight: 600; margin-bottom: 6px; color: #1a1a1a; }
+    .subtitle { color: #666; font-size: 14px; margin-bottom: 1.5rem; }
+    .card { background: white; border-radius: 12px; border: 1px solid #e5e5e5; padding: 1.25rem; margin-bottom: 1rem; }
+    textarea { width: 100%; border: 1px solid #e5e5e5; border-radius: 8px; padding: 10px 12px; font-size: 14px; font-family: inherit; background: #fafafa; resize: vertical; min-height: 100px; outline: none; color: #1a1a1a; }
+    textarea:focus { border-color: #999; }
+    .btn { margin-top: 10px; padding: 9px 22px; font-size: 14px; font-weight: 500; border-radius: 8px; border: 1px solid #1a1a1a; background: #1a1a1a; color: white; cursor: pointer; }
+    .btn:hover { background: #333; }
+    .btn:disabled { opacity: 0.4; cursor: not-allowed; }
+    .examples { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 1rem; }
+    .ex { font-size: 12px; padding: 4px 10px; border-radius: 20px; border: 1px solid #e5e5e5; background: white; color: #555; cursor: pointer; }
+    .ex:hover { background: #f5f5f0; }
+    #output { display: none; }
+    .verdict-bar { padding: 1rem 1.25rem; border-radius: 10px 10px 0 0; display: flex; align-items: center; gap: 12px; }
+    .verdict-bar.true     { background: #eaf3de; border-bottom: 1px solid #c0dd97; }
+    .verdict-bar.false    { background: #fcebeb; border-bottom: 1px solid #f7c1c1; }
+    .verdict-bar.misleading  { background: #faeeda; border-bottom: 1px solid #fac775; }
+    .verdict-bar.unverifiable { background: #e6f1fb; border-bottom: 1px solid #b5d4f4; }
+    .verdict-icon { font-size: 24px; }
+    .verdict-label { font-size: 16px; font-weight: 600; }
+    .verdict-bar.true .verdict-label         { color: #27500a; }
+    .verdict-bar.false .verdict-label        { color: #791f1f; }
+    .verdict-bar.misleading .verdict-label   { color: #633806; }
+    .verdict-bar.unverifiable .verdict-label { color: #0c447c; }
+    .result-body { background: white; border: 1px solid #e5e5e5; border-top: none; border-radius: 0 0 10px 10px; padding: 1.25rem; }
+    .result-text { font-size: 14px; line-height: 1.7; color: #444; white-space: pre-wrap; }
+    .loading { text-align: center; padding: 2rem; color: #888; font-size: 14px; background: white; border-radius: 10px; border: 1px solid #e5e5e5; }
+    .spinner { width: 20px; height: 20px; border: 2px solid #e5e5e5; border-top-color: #888; border-radius: 50%; animation: spin 0.8s linear infinite; margin: 0 auto 10px; }
+    .search-badge { display: inline-block; font-size: 11px; padding: 2px 8px; border-radius: 20px; background: #eaf3de; color: #27500a; margin-left: 10px; vertical-align: middle; }
+    @keyframes spin { to { transform: rotate(360deg); } }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <h1>Content Verifier <span class="search-badge">Web search enabled</span></h1>
+    <p class="subtitle">Paste any claim or headline — we search the web and fact-check using real sources.</p>
+
+    <div style="font-size:12px;color:#999;margin-bottom:6px;">Try an example:</div>
+    <div class="examples">
+      <button class="ex" onclick="setExample('5G towers cause cancer and spread disease.')">5G causes cancer</button>
+      <button class="ex" onclick="setExample('The moon landing in 1969 was faked by NASA.')">Moon landing hoax</button>
+      <button class="ex" onclick="setExample('Drinking bleach can cure COVID-19.')">Bleach cures COVID</button>
+      <button class="ex" onclick="setExample('Vaccines have been proven to cause autism in children.')">Vaccines & autism</button>
+    </div>
+
+    <div class="card">
+      <textarea id="input" placeholder="Paste a claim, headline, or text from a social media post here...&#10;&#10;Note: paste the actual text, not a link — we cannot open URLs."></textarea>
+      <button class="btn" id="btn" onclick="analyze()">Analyze</button>
+    </div>
+
+    <div id="output"></div>
+  </div>
+
+  <script>
+    function setExample(text) {
+      document.getElementById("input").value = text;
+    }
+
+    function getVerdict(text) {
+      const t = text.toLowerCase();
+      if (t.includes("false") || t.includes("misinformation") || t.includes("incorrect") || t.includes("not true") || t.includes("no evidence") || t.includes("debunked")) return "false";
+      if (t.includes("misleading") || t.includes("partially") || t.includes("mixed") || t.includes("exaggerated") || t.includes("out of context")) return "misleading";
+      if (t.includes("unverifiable") || t.includes("cannot verify") || t.includes("no way to") || t.includes("unclear") || t.includes("insufficient")) return "unverifiable";
+      if (t.includes("true") || t.includes("accurate") || t.includes("correct") || t.includes("supported") || t.includes("confirmed")) return "true";
+      return "unverifiable";
+    }
+
+    const icons  = { true: "✓", false: "✗", misleading: "⚠", unverifiable: "?" };
+    const labels = { true: "Likely True", false: "False / Misinformation", misleading: "Misleading", unverifiable: "Unverifiable" };
+
+    async function analyze() {
+      const text = document.getElementById("input").value.trim();
+      if (!text) return;
+
+      const btn = document.getElementById("btn");
+      const output = document.getElementById("output");
+      btn.disabled = true;
+      output.style.display = "block";
+      output.innerHTML = '<div class="loading"><div class="spinner"></div>Searching the web and fact-checking...</div>';
+
+      try {
+        const res = await fetch("/analyze", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ text })
+        });
+
+        const data = await res.json();
+        const reply = data.result;
+
+        if (reply === "LINK_DETECTED") {
+          output.innerHTML = `
+            <div class="verdict-bar misleading">
+              <span class="verdict-icon">⚠</span>
+              <span class="verdict-label">Link detected — paste text instead</span>
+            </div>
+            <div class="result-body">
+              <div class="result-text">We cannot open URLs or Instagram links.\n\nPlease copy the actual text from the post and paste it here so we can fact-check it properly.</div>
+            </div>`;
+          btn.disabled = false;
+          return;
+        }
+
+        const verdict = getVerdict(reply);
+        output.innerHTML = `
+          <div class="verdict-bar ${verdict}">
+            <span class="verdict-icon">${icons[verdict]}</span>
+            <span class="verdict-label">${labels[verdict]}</span>
+          </div>
+          <div class="result-body">
+            <div class="result-text">${reply.replace(/\*\*(.*?)\*\*/g, '<strong>$1</strong>')}</div>
+          </div>`;
+
+      } catch(e) {
+        output.innerHTML = `<div class="card" style="color:red;">Error: ${e.message}</div>`;
+      }
+
+      btn.disabled = false;
+    }
+  </script>
+</body>
+</html>
